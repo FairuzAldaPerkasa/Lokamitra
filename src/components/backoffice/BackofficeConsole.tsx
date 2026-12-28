@@ -72,10 +72,12 @@ export function BackofficeConsole() {
   const [baselineColumns, setBaselineColumns] = useState<string[]>([]);
   const [draftColumns, setDraftColumns] = useState<string[]>([]);
 
-  // Filters
+  // Filters & table pagination (50 rows per page for thousands-row scalability)
   const [searchQuery, setSearchQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState<"ALL" | "active" | "inactive">("ALL");
+  const [tablePage, setTablePage] = useState(1);
+  const ROWS_PER_PAGE = 50;
 
   // Modals & forms
   const [editingMerchant, setEditingMerchant] = useState<Merchant | null>(null);
@@ -199,6 +201,21 @@ export function BackofficeConsole() {
       );
     });
   }, [draftMerchants, searchQuery, categoryFilter, statusFilter, locale]);
+
+  useEffect(() => {
+    setTablePage(1);
+  }, [searchQuery, categoryFilter, statusFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredRows.length / ROWS_PER_PAGE));
+  const safePage = Math.min(tablePage, totalPages);
+  const pagedRows = useMemo(
+    () =>
+      filteredRows.slice(
+        (safePage - 1) * ROWS_PER_PAGE,
+        safePage * ROWS_PER_PAGE
+      ),
+    [filteredRows, safePage]
+  );
 
   const canPushSheet = Boolean(source?.writable);
 
@@ -851,7 +868,7 @@ export function BackofficeConsole() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-line-subtle">
-                    {filteredRows.map((row) => (
+                    {pagedRows.map((row) => (
                       <tr key={row.id} className="hover:bg-subtle/60">
                         <td className="px-4 py-3 font-mono text-xs font-medium text-ink-secondary">
                           {row.id}
@@ -968,6 +985,38 @@ export function BackofficeConsole() {
                     ))}
                   </tbody>
                 </table>
+                {totalPages > 1 && (
+                  <div className="flex items-center justify-between gap-2 border-t border-line-subtle bg-subtle px-4 py-2.5 text-xs">
+                    <span className="font-semibold text-ink-secondary tabular-nums">
+                      {(safePage - 1) * ROWS_PER_PAGE + 1}-
+                      {Math.min(safePage * ROWS_PER_PAGE, filteredRows.length)} /{" "}
+                      {filteredRows.length}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={safePage <= 1}
+                        onClick={() => setTablePage((p) => Math.max(1, p - 1))}
+                        className="inline-flex min-h-[34px] items-center rounded-control border border-line-strong bg-surface px-3 font-semibold text-ink-primary hover:bg-canvas disabled:opacity-50"
+                      >
+                        Prev
+                      </button>
+                      <span className="px-2 font-mono font-semibold text-ink-primary tabular-nums">
+                        {safePage} / {totalPages}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={safePage >= totalPages}
+                        onClick={() =>
+                          setTablePage((p) => Math.min(totalPages, p + 1))
+                        }
+                        className="inline-flex min-h-[34px] items-center rounded-control border border-line-strong bg-surface px-3 font-semibold text-ink-primary hover:bg-canvas disabled:opacity-50"
+                      >
+                        Next
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </section>

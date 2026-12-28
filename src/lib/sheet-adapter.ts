@@ -296,7 +296,7 @@ export async function fetchMerchantsFromSheetUrl(url: string): Promise<{
     method: "GET",
     redirect: "follow",
     cache: "no-store",
-    signal: AbortSignal.timeout(12000),
+    signal: AbortSignal.timeout(30000),
   });
 
   if (!response.ok) {
@@ -365,7 +365,7 @@ export async function pushMerchantsToSheetUrl(
       "Content-Type": "text/plain;charset=utf-8",
     },
     body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(15000),
+    signal: AbortSignal.timeout(30000),
   });
 
   if (!response.ok) {

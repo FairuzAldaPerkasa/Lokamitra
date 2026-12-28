@@ -26,6 +26,11 @@ const DARK_STYLE =
 
 const ROUTE_SOURCE_ID = "lokamitra-route-source";
 const ROUTE_LAYER_ID = "lokamitra-route-layer";
+const CLUSTER_SOURCE_ID = "lokamitra-merchants-cluster-source";
+const CLUSTER_CIRCLE_LAYER_ID = "lokamitra-clusters";
+const CLUSTER_COUNT_LAYER_ID = "lokamitra-cluster-count";
+const UNCLUSTERED_LAYER_ID = "lokamitra-unclustered-point";
+const LARGE_DATASET_THRESHOLD = 120;
 
 function createMerchantPinElement(
   merchant: Merchant,
@@ -95,6 +100,7 @@ export default function MapCanvas({
   const pickingOriginRef = useRef(pickingOrigin);
   const onPickOriginRef = useRef(onPickOrigin);
   const onSelectMerchantRef = useRef(onSelectMerchant);
+  const merchantsRef = useRef(merchants);
   const [mapReady, setMapReady] = useState(false);
   const [webglFailed, setWebglFailed] = useState(false);
   const lastThemeRef = useRef<ThemeMode>(theme);
@@ -102,6 +108,7 @@ export default function MapCanvas({
   pickingOriginRef.current = pickingOrigin;
   onPickOriginRef.current = onPickOrigin;
   onSelectMerchantRef.current = onSelectMerchant;
+  merchantsRef.current = merchants;
 
   useEffect(() => {
     let cancelled = false;
@@ -142,11 +149,62 @@ export default function MapCanvas({
         });
 
         mapInstance.on("click", (event) => {
-          if (!pickingOriginRef.current) return;
-          onPickOriginRef.current({
-            latitude: Number(event.lngLat.lat.toFixed(6)),
-            longitude: Number(event.lngLat.lng.toFixed(6)),
-          });
+          if (pickingOriginRef.current) {
+            onPickOriginRef.current({
+              latitude: Number(event.lngLat.lat.toFixed(6)),
+              longitude: Number(event.lngLat.lng.toFixed(6)),
+            });
+            return;
+          }
+
+          if (!mapInstance) return;
+          if (mapInstance.getLayer(CLUSTER_CIRCLE_LAYER_ID)) {
+            const clusterHits = mapInstance.queryRenderedFeatures(event.point, {
+              layers: [CLUSTER_CIRCLE_LAYER_ID],
+            });
+            if (clusterHits.length > 0) {
+              const clusterFeature = clusterHits[0];
+              const clusterId = clusterFeature.properties?.cluster_id;
+              const geom = clusterFeature.geometry;
+              const src = mapInstance.getSource(CLUSTER_SOURCE_ID) as
+                | {
+                    getClusterExpansionZoom: (
+                      id: number
+                    ) => Promise<number>;
+                  }
+                | undefined;
+              if (
+                src &&
+                typeof clusterId === "number" &&
+                geom.type === "Point"
+              ) {
+                src
+                  .getClusterExpansionZoom(clusterId)
+                  .then((zoom) => {
+                    mapInstance?.easeTo({
+                      center: geom.coordinates as [number, number],
+                      zoom,
+                      duration: 400,
+                    });
+                  })
+                  .catch(() => {});
+              }
+              return;
+            }
+          }
+
+          if (mapInstance.getLayer(UNCLUSTERED_LAYER_ID)) {
+            const pinHits = mapInstance.queryRenderedFeatures(event.point, {
+              layers: [UNCLUSTERED_LAYER_ID],
+            });
+            if (pinHits.length > 0) {
+              const hitId = String(pinHits[0].properties?.id || "");
+              const found = merchantsRef.current.find((m) => m.id === hitId);
+              if (found) {
+                onSelectMerchantRef.current(found);
+              }
+            }
+          }
         });
 
         mapRef.current = mapInstance;
@@ -191,10 +249,104 @@ export default function MapCanvas({
     map.getCanvas().style.cursor = pickingOrigin ? "crosshair" : "";
   }, [pickingOrigin]);
 
-  // Render merchant markers
+  // Render merchant markers (DOM markers for <=120 rows; GPU WebGL clusters for thousands of rows)
   useEffect(() => {
     const map = mapRef.current;
     if (!map || webglFailed) return;
+
+    const useClusterMode = merchants.length > LARGE_DATASET_THRESHOLD;
+
+    if (mapReady) {
+      try {
+        const geojson: GeoJSON.FeatureCollection = useClusterMode
+          ? {
+              type: "FeatureCollection",
+              features: merchants.map((m) => ({
+                type: "Feature",
+                properties: {
+                  id: m.id,
+                  status: m.status,
+                },
+                geometry: {
+                  type: "Point",
+                  coordinates: [m.longitude, m.latitude],
+                },
+              })),
+            }
+          : { type: "FeatureCollection", features: [] };
+
+        const existingSrc = map.getSource(CLUSTER_SOURCE_ID) as
+          | { setData: (data: GeoJSON.FeatureCollection) => void }
+          | undefined;
+
+        if (existingSrc) {
+          existingSrc.setData(geojson);
+        } else if (useClusterMode) {
+          map.addSource(CLUSTER_SOURCE_ID, {
+            type: "geojson",
+            data: geojson,
+            cluster: true,
+            clusterMaxZoom: 13,
+            clusterRadius: 46,
+          });
+
+          map.addLayer({
+            id: CLUSTER_CIRCLE_LAYER_ID,
+            type: "circle",
+            source: CLUSTER_SOURCE_ID,
+            filter: ["has", "point_count"],
+            paint: {
+              "circle-color": "#003D79",
+              "circle-radius": [
+                "step",
+                ["get", "point_count"],
+                18,
+                25,
+                22,
+                150,
+                27,
+              ],
+              "circle-stroke-width": 2.5,
+              "circle-stroke-color": "#FFB700",
+            },
+          });
+
+          map.addLayer({
+            id: CLUSTER_COUNT_LAYER_ID,
+            type: "symbol",
+            source: CLUSTER_SOURCE_ID,
+            filter: ["has", "point_count"],
+            layout: {
+              "text-field": "{point_count_abbreviated}",
+              "text-size": 12,
+            },
+            paint: {
+              "text-color": "#FFFFFF",
+            },
+          });
+
+          map.addLayer({
+            id: UNCLUSTERED_LAYER_ID,
+            type: "circle",
+            source: CLUSTER_SOURCE_ID,
+            filter: ["!", ["has", "point_count"]],
+            paint: {
+              "circle-color": [
+                "case",
+                ["==", ["get", "status"], "inactive"],
+                "#526884",
+                "#003D79",
+              ],
+              "circle-radius": 7,
+              "circle-stroke-width": 2,
+              "circle-stroke-color": "#FFFFFF",
+            },
+          });
+        }
+      } catch {
+        // Ignore style transition race safely
+      }
+    }
 
     let cancelled = false;
     import("maplibre-gl").then(({ default: maplibregl }) => {
@@ -203,7 +355,11 @@ export default function MapCanvas({
       markersRef.current.forEach((m) => m.remove());
       markersRef.current.clear();
 
-      for (const merchant of merchants) {
+      const domTargets = useClusterMode
+        ? merchants.filter((m) => m.id === selectedMerchantId)
+        : merchants;
+
+      for (const merchant of domTargets) {
         const isSelected = merchant.id === selectedMerchantId;
         const el = createMerchantPinElement(merchant, isSelected);
         el.addEventListener("click", (event) => {

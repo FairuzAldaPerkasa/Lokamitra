@@ -64,6 +64,7 @@ export function buildWorkbookWithDropdownValidation(
       let xml = decoder.decode(new Uint8Array(sheetEntry.content as ArrayLike<number>));
 
       const catEndRow = allowedCategories.length + 1;
+      const maxValRow = Math.max(10000, rows.length + 1000);
       const errTitle =
         locale === "en" ? "Invalid Category" : "Kategori Tidak Valid";
       const errMsg =
@@ -81,11 +82,11 @@ export function buildWorkbookWithDropdownValidation(
         `<dataValidations count="2">` +
         `<dataValidation type="list" allowBlank="0" showInputMessage="1" showErrorMessage="1" errorStyle="stop" ` +
         `errorTitle="${xmlEscape(errTitle)}" error="${xmlEscape(errMsg)}" ` +
-        `promptTitle="${xmlEscape(promptTitle)}" prompt="${xmlEscape(promptMsg)}" sqref="C2:C1000">` +
+        `promptTitle="${xmlEscape(promptTitle)}" prompt="${xmlEscape(promptMsg)}" sqref="C2:C${maxValRow}">` +
         `<formula1>Daftar_Kategori!$A$2:$A$${catEndRow}</formula1>` +
         `</dataValidation>` +
         `<dataValidation type="list" allowBlank="0" showInputMessage="1" showErrorMessage="1" errorStyle="stop" ` +
-        `errorTitle="Status" error="Pilih active atau inactive dari dropdown." sqref="K2:K1000">` +
+        `errorTitle="Status" error="Pilih active atau inactive dari dropdown." sqref="K2:K${maxValRow}">` +
         `<formula1>Daftar_Kategori!$B$2:$B$3</formula1>` +
         `</dataValidation>` +
         `</dataValidations>`;

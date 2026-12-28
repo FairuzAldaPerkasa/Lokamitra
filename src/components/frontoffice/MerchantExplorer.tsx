@@ -689,6 +689,11 @@ function MerchantListContent({
   onSelect,
   onResetFilters,
 }: MerchantListContentProps) {
+  const [renderLimit, setRenderLimit] = useState(60);
+
+  useEffect(() => {
+    setRenderLimit(60);
+  }, [merchants]);
   if (loading) {
     return (
       <div role="status" className="space-y-2.5 py-4">
@@ -743,9 +748,13 @@ function MerchantListContent({
     );
   }
 
+  const slicedMerchants = merchants.slice(0, renderLimit);
+  const remainingCount = merchants.length - slicedMerchants.length;
+
   return (
-    <ul className="space-y-2" aria-label={t.explorerHeading}>
-      {merchants.map((merchant) => {
+    <div className="space-y-2.5">
+      <ul className="space-y-2" aria-label={t.explorerHeading}>
+        {slicedMerchants.map((merchant) => {
         const isSelected = merchant.id === selectedMerchantId;
         return (
           <li key={merchant.id}>
@@ -799,7 +808,17 @@ function MerchantListContent({
           </li>
         );
       })}
-    </ul>
+      </ul>
+      {remainingCount > 0 && (
+        <button
+          type="button"
+          onClick={() => setRenderLimit((prev) => prev + 60)}
+          className="inline-flex min-h-[42px] w-full items-center justify-center rounded-control border border-line-strong bg-subtle px-3 text-xs font-semibold text-ink-primary hover:bg-surface tabular-nums"
+        >
+          +{Math.min(60, remainingCount)} ({slicedMerchants.length} / {merchants.length})
+        </button>
+      )}
+    </div>
   );
 }
 
