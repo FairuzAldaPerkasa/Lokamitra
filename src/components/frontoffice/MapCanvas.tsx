@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { Map as MapLibreMap, Marker as MapLibreMarker } from "maplibre-gl";
 import type { Merchant, RoutePreview, ThemeMode } from "@/types/merchant";
 import type { LatLng } from "@/lib/geo";
+import { isValidCoordinate } from "@/lib/geo";
 import { DEFAULT_MAP_CENTER, DEFAULT_MAP_ZOOM } from "@/lib/sample-merchants";
 import { FitBoundsIcon, PlusIcon } from "@/components/Icons";
 import { useAppPreferences } from "@/context/AppPreferencesContext";
@@ -97,10 +98,14 @@ export default function MapCanvas({
   const mapRef = useRef<MapLibreMap | null>(null);
   const markersRef = useRef<Map<string, MapLibreMarker>>(new Map());
   const originMarkerRef = useRef<MapLibreMarker | null>(null);
+  const validMerchants = useMemo(
+    () => merchants.filter((m) => isValidCoordinate(m.latitude, m.longitude)),
+    [merchants]
+  );
   const pickingOriginRef = useRef(pickingOrigin);
   const onPickOriginRef = useRef(onPickOrigin);
   const onSelectMerchantRef = useRef(onSelectMerchant);
-  const merchantsRef = useRef(merchants);
+  const merchantsRef = useRef(validMerchants);
   const [mapReady, setMapReady] = useState(false);
   const [webglFailed, setWebglFailed] = useState(false);
   const lastThemeRef = useRef<ThemeMode>(theme);
@@ -108,7 +113,7 @@ export default function MapCanvas({
   pickingOriginRef.current = pickingOrigin;
   onPickOriginRef.current = onPickOrigin;
   onSelectMerchantRef.current = onSelectMerchant;
-  merchantsRef.current = merchants;
+  merchantsRef.current = validMerchants;
 
   useEffect(() => {
     let cancelled = false;
@@ -254,14 +259,14 @@ export default function MapCanvas({
     const map = mapRef.current;
     if (!map || webglFailed) return;
 
-    const useClusterMode = merchants.length > LARGE_DATASET_THRESHOLD;
+    const useClusterMode = validMerchants.length > LARGE_DATASET_THRESHOLD;
 
     if (mapReady) {
       try {
         const geojson: GeoJSON.FeatureCollection = useClusterMode
           ? {
               type: "FeatureCollection",
-              features: merchants.map((m) => ({
+              features: validMerchants.map((m) => ({
                 type: "Feature",
                 properties: {
                   id: m.id,
@@ -356,8 +361,8 @@ export default function MapCanvas({
       markersRef.current.clear();
 
       const domTargets = useClusterMode
-        ? merchants.filter((m) => m.id === selectedMerchantId)
-        : merchants;
+        ? validMerchants.filter((m) => m.id === selectedMerchantId)
+        : validMerchants;
 
       for (const merchant of domTargets) {
         const isSelected = merchant.id === selectedMerchantId;
@@ -376,7 +381,7 @@ export default function MapCanvas({
     return () => {
       cancelled = true;
     };
-  }, [merchants, selectedMerchantId, mapReady, webglFailed]);
+  }, [validMerchants, selectedMerchantId, mapReady, webglFailed]);
 
   // Render user origin marker
   useEffect(() => {
@@ -386,7 +391,7 @@ export default function MapCanvas({
     let cancelled = false;
     import("maplibre-gl").then(({ default: maplibregl }) => {
       if (cancelled || !mapRef.current) return;
-      if (!userOrigin) {
+      if (!userOrigin || !isValidCoordinate(userOrigin.latitude, userOrigin.longitude)) {
         originMarkerRef.current?.remove();
         originMarkerRef.current = null;
         return;
@@ -415,14 +420,14 @@ export default function MapCanvas({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !selectedMerchantId || webglFailed) return;
-    const target = merchants.find((m) => m.id === selectedMerchantId);
-    if (!target) return;
+    const target = validMerchants.find((m) => m.id === selectedMerchantId);
+    if (!target || !isValidCoordinate(target.latitude, target.longitude)) return;
     map.flyTo({
       center: [target.longitude, target.latitude],
       zoom: Math.max(map.getZoom(), 14),
       duration: 600,
     });
-  }, [selectedMerchantId, merchants, webglFailed]);
+  }, [selectedMerchantId, validMerchants, webglFailed]);
 
   // Draw route preview GeoJSON layer
   useEffect(() => {
@@ -491,10 +496,10 @@ export default function MapCanvas({
 
   const handleFitAll = () => {
     const map = mapRef.current;
-    if (!map || merchants.length === 0) return;
-    const lngs = merchants.map((m) => m.longitude);
-    const lats = merchants.map((m) => m.latitude);
-    if (userOrigin) {
+    if (!map || validMerchants.length === 0) return;
+    const lngs = validMerchants.map((m) => m.longitude);
+    const lats = validMerchants.map((m) => m.latitude);
+    if (userOrigin && isValidCoordinate(userOrigin.latitude, userOrigin.longitude)) {
       lngs.push(userOrigin.longitude);
       lats.push(userOrigin.latitude);
     }
@@ -518,7 +523,7 @@ export default function MapCanvas({
   if (webglFailed) {
     return (
       <FallbackCoordinateMap
-        merchants={merchants}
+        merchants={validMerchants}
         selectedMerchantId={selectedMerchantId}
         onSelectMerchant={onSelectMerchant}
         userOrigin={userOrigin}

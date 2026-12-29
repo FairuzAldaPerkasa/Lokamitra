@@ -3,6 +3,7 @@ import path from "path";
 import type { DataSourceConfig, Merchant } from "@/types/merchant";
 import { SAMPLE_MERCHANTS } from "@/lib/sample-merchants";
 import { normalizeCategoryOrKeepRaw } from "@/lib/categories";
+import { recoverCoordinatePair } from "@/lib/sheet-adapter";
 
 interface PersistedStore {
   config: DataSourceConfig;
@@ -38,10 +39,15 @@ function tryReadJson(filePath: string): PersistedStore | null {
     const raw = fs.readFileSync(filePath, "utf-8");
     const parsed = JSON.parse(raw) as PersistedStore;
     if (parsed?.config && Array.isArray(parsed?.merchants)) {
-      parsed.merchants = parsed.merchants.map((m) => ({
-        ...m,
-        category: normalizeCategoryOrKeepRaw(m.category),
-      }));
+      parsed.merchants = parsed.merchants.map((m) => {
+        const coords = recoverCoordinatePair(m.latitude, m.longitude, m.city);
+        return {
+          ...m,
+          category: normalizeCategoryOrKeepRaw(m.category),
+          latitude: coords.latitude,
+          longitude: coords.longitude,
+        };
+      });
       return parsed;
     }
     return null;

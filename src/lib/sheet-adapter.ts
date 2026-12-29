@@ -121,10 +121,103 @@ function normalizeStatus(raw: string): MerchantStatus {
   return "active";
 }
 
+const CITY_LAT_HINTS: Record<string, number> = {
+  kupang: -10.18,
+  padang: -0.92,
+  bukittinggi: -0.31,
+  pekanbaru: 0.51,
+  tanjungpinang: 0.92,
+  pontianak: -0.036,
+  singkawang: 0.91,
+  samarinda: -0.49,
+  bontang: 0.13,
+  "nusantara (ikn)": -0.97,
+  gorontalo: 0.54,
+  palu: -0.91,
+  ternate: 0.79,
+  sorong: -0.88,
+  manokwari: -0.86,
+};
+
 function parseNumber(raw: unknown): number {
   if (typeof raw === "number") return raw;
-  const cleaned = String(raw ?? "").trim().replace(",", ".");
+  let cleaned = String(raw ?? "").trim();
+  if (!cleaned) return Number.NaN;
+  // Handle Indonesian formatted thousands + decimal e.g. "-6.224,45" or "106,8224"
+  if (cleaned.includes(",") && cleaned.includes(".")) {
+    if (cleaned.lastIndexOf(",") > cleaned.lastIndexOf(".")) {
+      cleaned = cleaned.replace(/\./g, "").replace(",", ".");
+    } else {
+      cleaned = cleaned.replace(/,/g, "");
+    }
+  } else if (cleaned.includes(",")) {
+    cleaned = cleaned.replace(",", ".");
+  }
   return Number.parseFloat(cleaned);
+}
+
+/**
+ * Recovers coordinates whose decimal dot "." was stripped into a large integer
+ * when pasted into a Google Sheet configured with Indonesian locale
+ * (e.g. -6.224412 -> -6224412, -6.19518 -> -619518, 106.99256 -> 10699256).
+ */
+export function recoverCoordinatePair(
+  rawLat: number,
+  rawLng: number,
+  city = ""
+): { latitude: number; longitude: number } {
+  let longitude = rawLng;
+  if (Number.isFinite(rawLng) && Math.abs(rawLng) > 180) {
+    const sign = rawLng < 0 ? -1 : 1;
+    const digits = String(Math.round(Math.abs(rawLng)));
+    if (digits.length >= 3) {
+      const prefix3 = Number(digits.slice(0, 3));
+      const intDigits = prefix3 >= 100 && prefix3 <= 180 ? 3 : 2;
+      const candidate =
+        sign * Number(`${digits.slice(0, intDigits)}.${digits.slice(intDigits)}`);
+      if (Math.abs(candidate) <= 180) {
+        longitude = candidate;
+      }
+    }
+  }
+
+  let latitude = rawLat;
+  if (Number.isFinite(rawLat) && Math.abs(rawLat) > 90) {
+    const sign = rawLat < 0 ? -1 : 1;
+    const absInt = Math.round(Math.abs(rawLat));
+    const digits = String(absInt);
+    const cityKey = city.trim().toLowerCase();
+    const hint = CITY_LAT_HINTS[cityKey];
+
+    if (hint !== undefined) {
+      let best = latitude;
+      let bestDiff = Infinity;
+      for (const exp of [7, 6, 5, 4, 3, 2, 1]) {
+        const cand = (sign * absInt) / Math.pow(10, exp);
+        if (Math.abs(cand) <= 90) {
+          const diff = Math.abs(cand - hint);
+          if (diff < bestDiff) {
+            bestDiff = diff;
+            best = cand;
+          }
+        }
+      }
+      latitude = Number(best.toFixed(6));
+    } else if (
+      sign < 0 &&
+      digits.startsWith("10") &&
+      longitude >= 122.5 &&
+      longitude <= 125.5
+    ) {
+      const cand = sign * Number(`${digits.slice(0, 2)}.${digits.slice(2)}`);
+      if (Math.abs(cand) <= 90) latitude = cand;
+    } else if (digits.length >= 2) {
+      const cand = sign * Number(`${digits.slice(0, 1)}.${digits.slice(1)}`);
+      if (Math.abs(cand) <= 90) latitude = cand;
+    }
+  }
+
+  return { latitude, longitude };
 }
 
 export function normalizeRowsToMerchants(rows: Array<Record<string, unknown>>): {
@@ -179,6 +272,14 @@ export function normalizeRowsToMerchants(rows: Array<Record<string, unknown>>): 
     if (!merchant.id) {
       merchant.id = `ROW-${String(idx + 1).padStart(3, "0")}`;
     }
+
+    const recovered = recoverCoordinatePair(
+      merchant.latitude,
+      merchant.longitude,
+      merchant.city
+    );
+    merchant.latitude = recovered.latitude;
+    merchant.longitude = recovered.longitude;
 
     merchants.push(merchant);
   });

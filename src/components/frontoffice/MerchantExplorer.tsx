@@ -22,6 +22,7 @@ import {
   fetchRoutePreview,
   formatCoordinate,
   formatDistance,
+  isValidCoordinate,
   type LatLng,
 } from "@/lib/geo";
 import { LokaMitraLogo } from "@/components/LokaMitraLogo";
@@ -147,12 +148,13 @@ export function MerchantExplorer() {
       })
       .map((m) => ({
         ...m,
-        distanceKm: userOrigin
-          ? calculateDistanceKm(userOrigin, {
-              latitude: m.latitude,
-              longitude: m.longitude,
-            })
-          : null,
+        distanceKm:
+          userOrigin && isValidCoordinate(m.latitude, m.longitude)
+            ? calculateDistanceKm(userOrigin, {
+                latitude: m.latitude,
+                longitude: m.longitude,
+              })
+            : null,
       }));
 
     list.sort((a, b) => {
@@ -218,7 +220,13 @@ export function MerchantExplorer() {
   };
 
   const handlePreviewRoute = async () => {
-    if (!selectedMerchant || !userOrigin) return;
+    if (
+      !selectedMerchant ||
+      !userOrigin ||
+      !isValidCoordinate(selectedMerchant.latitude, selectedMerchant.longitude)
+    ) {
+      return;
+    }
     setRouteLoading(true);
     const preview = await fetchRoutePreview(selectedMerchant.id, userOrigin, {
       latitude: selectedMerchant.latitude,
